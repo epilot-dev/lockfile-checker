@@ -33,6 +33,8 @@ npx @epilot/lockfile-checker --base origin/main
 
 Requires the working directory to be inside a git repository and the base ref to be resolvable. If your CI does a shallow clone, deepen it first (`git fetch --deepen=50`) or fetch the base ref explicitly.
 
+Each lockfile is compared with the same file at `<ref>`, relative to the working directory. In a repository with several projects, run the tool from the project's own directory.
+
 ### Scan mode — audit the whole tree
 
 Omit `--base` (or leave `BASE_REF` empty) to check every package in the lockfile(s). Use this for repo onboarding, one-off audits, and scheduled re-scans that catch packages compromised *after* they entered your tree.
