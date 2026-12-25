@@ -117,7 +117,7 @@ describe('createFileReader', () => {
       },
       exec: async (cmd, args, cwd) => {
         expect(cmd).toBe('git');
-        expect(args).toEqual(['show', 'origin/main:package.json']);
+        expect(args).toEqual(['show', 'origin/main:./package.json']);
         expect(cwd).toBe('/anywhere');
         return { stdout: '{"name":"ok"}', stderr: '', code: 0 };
       },

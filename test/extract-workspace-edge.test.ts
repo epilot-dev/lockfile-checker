@@ -268,8 +268,8 @@ describe('createFileReader — directory listing', () => {
       },
       exec: async (cmd, args) => {
         expect(cmd).toBe('git');
-        expect(args).toEqual(['ls-tree', '-d', '--name-only', 'main:apps/']);
-        return { stdout: 'apps/a\napps/b\n', stderr: '', code: 0 };
+        expect(args).toEqual(['ls-tree', '-d', '--name-only', '-z', 'main', '--', 'apps/']);
+        return { stdout: 'apps/a\0apps/b\0', stderr: '', code: 0 };
       },
     });
     expect(await reader.listAtRefDir('main', 'apps')).toEqual(['a', 'b']);
@@ -307,7 +307,7 @@ describe('createFileReader — directory listing', () => {
     await expect(reader.listAtRefDir('nope', 'apps')).rejects.toThrow(/bad revision/);
   });
 
-  it('listAtRefDir omits trailing slash when listing tree root', async () => {
+  it('listAtRefDir passes no path when listing the working directory', async () => {
     const reader = createFileReader({
       cwd: '/x',
       fs: {
@@ -315,8 +315,8 @@ describe('createFileReader — directory listing', () => {
         readdir: async () => [],
       },
       exec: async (_cmd, args) => {
-        expect(args).toEqual(['ls-tree', '-d', '--name-only', 'main:']);
-        return { stdout: 'apps\nsrc\n', stderr: '', code: 0 };
+        expect(args).toEqual(['ls-tree', '-d', '--name-only', '-z', 'main']);
+        return { stdout: 'apps\0src\0', stderr: '', code: 0 };
       },
     });
     expect(await reader.listAtRefDir('main', '.')).toEqual(['apps', 'src']);
