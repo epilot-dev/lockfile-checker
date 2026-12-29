@@ -66,9 +66,9 @@ export interface FileReader {
    */
   listHeadDir(path: string): Promise<string[] | null>;
   /**
-   * List subdirectory names of `path` at the given git ref. Returns null if
-   * `path` does not exist at that ref. Only used by yarn workspace glob
-   * expansion in diff mode.
+   * List subdirectory names of `path` at the given git ref. Returns null or
+   * an empty list if `path` does not exist at that ref. Only used by yarn
+   * workspace glob expansion in diff mode.
    */
   listAtRefDir(ref: string, path: string): Promise<string[] | null>;
 }
@@ -765,7 +765,9 @@ function joinDir(dir: string, p: string): string {
 
 /**
  * Standard filesystem-backed reader used by the CLI. `readAtRef` shells out to
- * `git show <ref>:<path>`; `listAtRefDir` shells out to `git ls-tree -d`.
+ * `git show <ref>:./<path>`; `listAtRefDir` shells out to `git ls-tree -d`.
+ * Every path is relative to `cwd` on both sides, so the tool can run from a
+ * sub-project of a repository and still compare it with itself at the ref.
  * Methods return `null` when the target is absent (ENOENT, git exit 128);
  * other failures propagate.
  */
@@ -791,7 +793,9 @@ export function createFileReader(deps: {
       }
     },
     async readAtRef(ref: string, path: string): Promise<string | null> {
-      const result = await deps.exec('git', ['show', `${ref}:${path}`], deps.cwd);
+      // `<ref>:<path>` is resolved from the repository root whatever the
+      // working directory is. The `./` makes git resolve it from `cwd`.
+      const result = await deps.exec('git', ['show', `${ref}:./${path}`], deps.cwd);
       if (result.code === 0) return result.stdout;
       // git show returns 128 for missing path-at-ref and for unresolvable refs.
       // Distinguish: if stderr mentions the ref itself ("unknown revision",
@@ -812,11 +816,16 @@ export function createFileReader(deps: {
       }
     },
     async listAtRefDir(ref: string, path: string): Promise<string[] | null> {
-      // `git ls-tree -d --name-only <ref> <path>/` lists immediate directory
+      // `git ls-tree -d --name-only <ref> -- <path>/` lists immediate directory
       // children of <path>. Trailing slash and `-d` together restrict the
-      // output to directories one level down.
-      const target = path === '.' || path === '' ? `${ref}:` : `${ref}:${path}/`;
-      const result = await deps.exec('git', ['ls-tree', '-d', '--name-only', target], deps.cwd);
+      // output to directories one level down. Both the path argument and the
+      // names printed are relative to `cwd`; without a path, the listing is
+      // of `cwd` itself. A path that is absent at <ref> prints nothing.
+      // `-z` ends each name with NUL and prints it verbatim. Without it git
+      // quotes and escapes a path that has non-ASCII or special characters.
+      const isCwd = path === '.' || path === '';
+      const args = ['ls-tree', '-d', '--name-only', '-z', ref, ...(isCwd ? [] : ['--', `${path}/`])];
+      const result = await deps.exec('git', args, deps.cwd);
       if (result.code !== 0) {
         const stderr = result.stderr;
         if (/unknown revision|bad revision|not a valid object name/i.test(stderr)) {
@@ -824,13 +833,14 @@ export function createFileReader(deps: {
         }
         return null;
       }
-      // Output is one path per line. For nested paths (`apps/foo/bar`) we want
+      // Output is one path per entry. For nested paths (`apps/foo/bar`) we want
       // just the leaf segment, since the caller asked for children of <path>.
-      const prefix = path === '.' || path === '' ? '' : `${path}/`;
+      // git prints the path normalised (`./apps` comes back as `apps/foo`), so
+      // take the last segment instead of stripping <path> as it was given.
       return result.stdout
-        .split('\n')
+        .split('\0')
         .filter((s) => s.length > 0)
-        .map((s) => (s.startsWith(prefix) ? s.slice(prefix.length) : s));
+        .map((s) => s.slice(s.lastIndexOf('/') + 1));
     },
   };
 }
